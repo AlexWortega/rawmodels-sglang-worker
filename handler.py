@@ -2,6 +2,7 @@ import json
 import os
 import time
 
+import httpx
 import requests
 import runpod
 
@@ -20,7 +21,11 @@ def wait_until_ready():
     raise RuntimeError("SGLang failed to become healthy before startup timeout")
 
 
-def handler(job):
+def get_max_concurrency():
+    return int(os.getenv("MAX_CONCURRENCY", "4"))
+
+
+async def handler(job):
     payload = job.get("input", {})
     request = {
         "model": os.environ["SERVED_MODEL_NAME"],
@@ -30,16 +35,15 @@ def handler(job):
         "stream": bool(payload.get("stream", True)),
         "stream_options": {"include_usage": True},
     }
-    with requests.post(f"{BASE_URL}/v1/chat/completions", json=request, stream=request["stream"], timeout=900) as response:
-        response.raise_for_status()
-        if not request["stream"]:
-            return response.json()
-        for line in response.iter_lines(decode_unicode=True):
-            if not line or line == "data: [DONE]":
-                continue
-            if line.startswith("data: "):
-                yield json.loads(line[6:])
+    async with httpx.AsyncClient(timeout=900) as client:
+        async with client.stream("POST", f"{BASE_URL}/v1/chat/completions", json=request) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line or line == "data: [DONE]":
+                    continue
+                if line.startswith("data: "):
+                    yield json.loads(line[6:])
 
 
 wait_until_ready()
-runpod.serverless.start({"handler": handler, "return_aggregate_stream": True})
+runpod.serverless.start({"handler": handler, "concurrency_modifier": get_max_concurrency, "return_aggregate_stream": True})

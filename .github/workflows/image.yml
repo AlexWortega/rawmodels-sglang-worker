@@ -2,7 +2,7 @@ name: Build worker image
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment]
   workflow_dispatch:
 
 permissions:
@@ -25,5 +25,5 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/alexwortega/rawmodels-sglang-worker:latest
+          tags: ghcr.io/alexwortega/rawmodels-sglang-worker:${{ github.ref_name == 'main' && 'latest' || 'candidate' }}
           provenance: false
